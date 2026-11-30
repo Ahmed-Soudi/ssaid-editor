@@ -1,0 +1,40 @@
+name: Setup permanent APK signing
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: setup-signing
+  cancel-in-progress: false
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.SIGNING_SETUP_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Generate and store signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "Add SIGNING_SETUP_TOKEN first"; exit 1; }
+          names=$(gh secret list --repo "$GH_REPO" --json name --jq '.[].name')
+          if grep -q '^SSAID_' <<< "$names"; then
+            echo "Signing secrets already exist. Refusing to replace them."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/ssaid-release.p12"
+          trap 'rm -f "$key"' EXIT
+          pass=$(openssl rand -hex 32)
+          echo "::add-mask::$pass"
+          keytool -genkeypair -storetype PKCS12 -keystore "$key" -alias ssaideditor -keyalg RSA -keysize 3072 -validity 36500 -dname "CN=SSAID Editor" -storepass "$pass" -keypass "$pass"
+          printf '%s' "$pass" | gh secret set SSAID_STORE_PASSWORD --repo "$GH_REPO"
+          printf '%s' "$pass" | gh secret set SSAID_KEY_PASSWORD --repo "$GH_REPO"
+          printf '%s' ssaideditor | gh secret set SSAID_KEY_ALIAS --repo "$GH_REPO"
+          base64 -w 0 "$key" | gh secret set SSAID_KEYSTORE_BASE64 --repo "$GH_REPO"
+          echo "Signing configured. Run Build APK manually and revoke the setup token."
