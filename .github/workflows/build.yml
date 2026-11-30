@@ -26,8 +26,8 @@ jobs:
             gradle assembleRelease
             rm -f "$SSAID_KEYSTORE"
           else
-            echo "::warning::Release signing secrets missing; building debug APK"
-            gradle assembleDebug
+            echo "::error::Release signing secrets missing"
+            exit 1
           fi
       - name: Verify APK signatures
         run: |
